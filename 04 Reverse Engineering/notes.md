@@ -38,6 +38,8 @@ root:$1$EreHJPLP$oUIfqeS5D7/vDUhpKZo3D0:14319::::::
 xunman:$1$EreHJPLP$oUIfqeS5D7/vDUhpKZo3D0:19929:0:99999:7:::
 
 
+Every user in the system has root privileges. 
+
 
 
 # Identifying the firmware
@@ -89,4 +91,13 @@ Nmap done: 1 IP address (1 host up) scanned in 409.80 seconds
 
 ```
 The ports 1990 and 5916 are open and unidenfiable by nmap so these are worth check out. 
+
+
+# Analysis
+Starting with the /bin/httpd binary. 
+<img width="3840" height="2125" alt="image" src="https://github.com/user-attachments/assets/e61bde3c-9971-458a-8516-b7527801029b" />
+In the tenda firmware the request handlers are,
+formDefineTendDa, formexeCommand, doSystemCmd, etc
+In the formdefinetenda function it lists all the available emdpoints. 
+<img width="3840" height="2113" alt="image" src="https://github.com/user-attachments/assets/b2086bf2-c5c9-4cb2-88d0-d53373483311" />
 
