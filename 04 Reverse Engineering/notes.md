@@ -96,8 +96,71 @@ The ports 1990 and 5916 are open and unidenfiable by nmap so these are worth che
 # Analysis
 Starting with the /bin/httpd binary. 
 <img width="3840" height="2125" alt="image" src="https://github.com/user-attachments/assets/e61bde3c-9971-458a-8516-b7527801029b" />
-In the tenda firmware the request handlers are,
-formDefineTendDa, formexeCommand, doSystemCmd, etc
-In the formdefinetenda function it lists all the available emdpoints. 
-<img width="3840" height="2113" alt="image" src="https://github.com/user-attachments/assets/b2086bf2-c5c9-4cb2-88d0-d53373483311" />
+In the tenda firmware the request handler is formexeCommand.
+The formdefineTenDa registers the handlers. 
 
+In the formdefinetenda function it lists all the available endpoints. 
+<img width="3840" height="2113" alt="image" src="https://github.com/user-attachments/assets/b2086bf2-c5c9-4cb2-88d0-d53373483311" />
+Tendatelnet is mentioned here. 
+
+
+A stub is a tiny trampoline that, the first time a library function is called, triggers a one-time lookup that fills in the real address (in the global Offset Table) and then runs the function — so every later call goes direct and skips the stub.
+
+Dumping the .mips.stubs
+why is it useful:
+  It lists all the library function the program imports.
+
+The output of the .MIPS.stubs is 
+|function|no.of times called|
+|----|------|
+|strcat | 412 |
+|sprintf| 231 |
+|memcpy |249 |
+|strcpy |93 |
+|strncpy |21|
+|system |9|
+|doSystemCmd |27 |
+|popen |2 |
+|execve |2|
+
+Running References to on the system thunk gave the COMPUTED_CALL list
+<img width="3840" height="2110" alt="image" src="https://github.com/user-attachments/assets/66ea8377-743c-4ec8-8f25-bec991fe7956" />
+
+Choosing the tendatelnet as it is mentioned in formdefinetenda and a caller of system(mentioned in mips.stubs) and it is a remote terminal emulator. 
+<img width="3840" height="2110" alt="image" src="https://github.com/user-attachments/assets/92e32d99-51d2-4ce5-96b5-bf7b414fe0fa" />
+line 5: It kills all the telnet instances. 
+line 6: Creates a new telnet instance.
+line 7: Writes the response `load telnet success`
+line 8: completes the HTTP response(status 200)
+
+
+
+TO check if it is actually exploitable:
+curl http://192.168.11.1/goform/telnet
+nmap -p 23,80 192.168.11.1
+```bash
+Starting Nmap 7.92 ( https://nmap.org ) at 2026-12-18 15:45 IST
+Nmap scan report for 192.168.11.1
+Host is up (0.0071s latency).
+
+PORT   STATE  SERVICE
+23/tcp closed telnet
+80/tcp open   http
+
+Nmap done: 1 IP address (1 host up) scanned in 0.60 seconds
+```
+<img width="1281" height="741" alt="image" src="https://github.com/user-attachments/assets/7f80cc62-addc-4d2a-a9e8-1eb13e15b38d" />
+
+To check if the port 23(the one on which telnet operates) is open- telnet started or not. 
+
+Outcome: The web-init function registers URL routes only for /cgi-bin, /action, and a default handler and gives 302 redirect to /index.html as the goform is never addressed.  
+
+To confirm this:
+grepping for the word "goform" in the webroot_ro folder - where all the files and folders for web ui live. 
+the output was not found. 
+
+But an attacker can directly curl an endpoint. 
+<img width="3840" height="2110" alt="image" src="https://github.com/user-attachments/assets/8502fe95-53a0-4cf5-b86c-24236d69b44a" />
+goform was never addressed. 
+
+Therefore, telnet is dead code and hence is not exploitable. 
