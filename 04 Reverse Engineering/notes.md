@@ -1,4 +1,4 @@
-## Finding password files
+<img width="3838" height="2122" alt="image" src="https://github.com/user-attachments/assets/36824f8f-8c93-4714-944a-ff08cf509eef" />## Finding password files
 While doing browsing the filesystem. Inside the folder we see 4 files containg the password hashes of some users.
 <img width="675" height="477" alt="image" src="https://github.com/user-attachments/assets/20d9de71-0a56-4c08-a6ae-516305ed7f42" />
 ```bash
@@ -24,6 +24,7 @@ drwxrwxr-x. 1 anshul anshul   18 May 11  2025 udev
 -rwxr-xr-x. 1 anshul anshul   89 May 11  2025 wds.sh
 ```
 The text inside the files 
+```bash
 anshul@fedora:  /extracted-firmmware/extractions/dump1.bin.extracted/20000/extractions/partition_1.bin.extracted/0/squashfs-root/etc_ro$ cat passwd passwd_private shadow shadow_private 
 admin:6HgsSsJIEOc2U:0:0:Administrator:/:/bin/sh
 support:Ead09Ca6IhzZY:0:0:Technical Support:/:/bin/sh
@@ -36,7 +37,7 @@ root:$1$EreHJPLP$oUIfqeS5D7/vDUhpKZo3D0:14319::::::
 xunman:$1$EreHJPLP$oUIfqeS5D7/vDUhpKZo3D0:19929:0:99999:7:::
 root:$1$EreHJPLP$oUIfqeS5D7/vDUhpKZo3D0:14319::::::
 xunman:$1$EreHJPLP$oUIfqeS5D7/vDUhpKZo3D0:19929:0:99999:7:::
-
+```
 
 Every user in the system has root privileges. 
 
@@ -164,3 +165,77 @@ But an attacker can directly curl an endpoint.
 goform was never addressed. 
 
 Therefore, telnet is dead code and hence is not exploitable. 
+
+
+## Summary of how the code actually flows inside the device
+### 1. What a request
+
+`httpd` is a single process on the device that `listen()`s on **TCP port 80**. An HTTP request is just **text sent over a TCP connection** to that port.
+
+**The single most important fact for reachability:** a browser and `curl` send the _exact same bytes_. The server has **no idea** who sent the request — it only sees the path. So "the official UI doesn't use this path" tells the server nothing; it reacts to the _request_, not the sender. 
+
+### 2. How the server routes it (the prefix table)
+
+At **boot**, `httpd` builts a **routing table** by calling `websUrlHandlerDefine(prefix, handler)` several times. On this device the table is:
+```bash
+"/cgi-bin"  → webs_Tenda_CGI_BIN_Handler
+"/action"   → webs_wisp_CGI_BIN_Handler
+""  (empty) → websDefaultHandler        // empty prefix matches EVERYTHING = fallback
+```
+
+When a request comes in, the router (`websUrlHandlerRequest`) walks this table and picks the **first prefix the path starts with.** Trace `/goform/telnet`:
+
+- starts with `/cgi-bin`? No. · starts with `/action`? No. · starts with `""`? Yes (empty matches anything).
+- → it goes to **`websDefaultHandler`**, which treats `/goform/telnet` as "unknown page," and redirects to the default page (`websSetDefaultPage("index.html")`) → **the `302 → /index.html` you saw.**
+
+**The handler a request reaches is decided entirely by this table.** There's no `/goform` entry, so a `/goform/*` request can never be handed to the form machinery. Full stop.
+
+### 3. What _would_ happen if `/goform` were routed (the intended chain)
+
+In a normal Tenda build, boot also calls `websUrlHandlerDefine("/goform", websFormHandler)`. Then the flow completes:
+
+POST /goform/telnet
+  → router sees path starts with "/goform"  → calls websFormHandler
+  → websFormHandler strips "/goform/", takes the name "telnet"
+  → looks "telnet" up in the form table that formDefineTendDa filled at boot
+  → finds TendaTelnet → CALLS it
+  → TendaTelnet reads params (websGetVar), runs system("telnetd &"), writes response
+
+So two tables, filled at boot, are needed: the **route table** (`/goform → websFormHandler`) _and_ the **name→handler table** (`"telnet" → TendaTelnet`, filled by `formDefineTendDa`). This build filled the **second** but not the **first** — so the chain breaks at the router. The handler exists and is in the phone book, but no road leads to the phone book.
+
+### 4. Why "UI doesn't use it" ≠ "unreachable," but "no route" = unreachable
+
+Two different claims, two different strengths:
+
+- **"The UI (`webroot_ro/js`) never references `goform`"** — a fact about the vendor's _web pages_. It hints the endpoint is legacy, but it can't _prove_ unreachability, because **an attacker bypasses the UI entirely** — they `curl` the raw path. The server (§1) can't tell the difference, so whether it answers depends on the server, not the UI.
+- **"No `/goform` route is registered"** — a fact about the _server itself_. It means the server **structurally cannot** dispatch `/goform/*` to the form handler, no matter who sends the request or how. _That_ is proof.
+
+So: grep = corroboration (nobody uses it → probably legacy); missing route = proof (the server physically can't deliver it). You need the second to conclude "unreachable."
+
+### 5. The `.MIPS.stubs` vs internal-function thing
+
+The binary uses two kinds of functions:
+
+- **Internal functions** — httpd's own code, compiled into the binary: `TendaTelnet`, `formDefineTendDa`, `websFormHandler`, every handler. Their machine code lives _inside_ httpd.
+- **Imported (library) functions** — not in httpd; they live in shared libraries (`uClibc`, `libtpi.so`) loaded at runtime: `system`, `strcpy`, `sprintf`, `doSystemCmd`.
+
+Because an imported function's address isn't known until the libraries load, the compiler can't hardcode it. So for each import it emits a **stub** (trampoline), and all the stubs sit in the **`.MIPS.stubs`** section. First call → the stub does a one-time lookup, writes the real address into the GOT, then jumps there; later calls go direct.
+
+Therefore:
+
+- **`.MIPS.stubs` = the list of imported functions.** `system` is there (libc import).
+- **`TendaTelnet` is NOT there** — it's httpd's own internal code, not an import.
+- When we "dumped `.MIPS.stubs`," each stub also listed _its callers_. `system`'s caller list contained `TendaTelnet` — i.e. an **internal function calling an imported one**. So `TendaTelnet` surfaced as a **caller of the `system` stub**, never as a stub itself. That's the precise correction: it's in the _References-to_ list for `system`, not in `.MIPS.stubs`.
+
+
+
+
+## Next Steps
+The 'show references to' search for websUrlHandlerDefine we see few instances in the function FUN_00430738
+This lists the call sites 
+<img width="625" height="311" alt="image" src="https://github.com/user-attachments/assets/b7890138-b21a-4b66-9e74-48975e245537" />
+
+- /cgi-bin
+- /action
+- /
+- ""
