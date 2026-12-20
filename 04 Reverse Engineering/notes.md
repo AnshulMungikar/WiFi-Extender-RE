@@ -176,7 +176,7 @@ Therefore, telnet is dead code and hence is not exploitable.
 
 ### 2. How the server routes it (the prefix table)
 
-At **boot**, `httpd` builts a **routing table** by calling `websUrlHandlerDefine(prefix, handler)` several times. On this device the table is:
+At **boot**, `httpd` builts a **routing table** by calling `websUrlHandlerDefine(prefix, handler)` several times. On this device the table is: This is seen in the function FUN_00430738
 ```bash
 "/cgi-bin"  → webs_Tenda_CGI_BIN_Handler
 "/action"   → webs_wisp_CGI_BIN_Handler
