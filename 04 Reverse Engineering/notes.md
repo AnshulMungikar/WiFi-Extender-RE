@@ -239,3 +239,35 @@ This lists the call sites
 - /action
 - /
 - ""
+
+## Analysis of /action in HTTP.bin
+In the above image the function for /action is listed beside it - "webs_wisp_CGI_BIN_Handler"
+<img width="992" height="1025" alt="image" src="https://github.com/user-attachments/assets/5f81b420-5f5a-411b-a79a-9e6d14c54566" />
+A request whose URL path starts with /action/ is routed (by the table registered in FUN_00430738) to webs_wisp_CGI_BIN_Handler. That handler strips off the /action/ prefix and forwards the remaining CGI-name part — along with the request object and query string — to webCgiDoWisp, which matches the name and dispatches to the specific endpoint handler.
+<img width="3840" height="2160" alt="image" src="https://github.com/user-attachments/assets/0baf57db-1bb4-415d-acde-0e9437713c52" />
+Here we find the opentelnet handler among many others as getAroundAccessPoint, setAccessPoint, upgrade, reboot, getWiFiCfg, setWiFiCfg, getDevInfo, versionQuery, cloudUpgrade, openTelnet, index.html
+Further analyzing the  FUN_00483640, we find that it functions just like the Tendatelnet as observerd above. But now it is actually accessible. 
+In line 13, we need the product_auth_code to start the telnet service. as envram stands for nvram i.e. storage it is dependent on another binary. 
+<img width="2398" height="1350" alt="image" src="https://github.com/user-attachments/assets/e3575952-0062-4fc4-85bd-d1274854e175" />
+There is another binary in /bin directory as verify_auth_code.bin. 
+opening it in ghidra and opening the main function:
+we can observe that it uses some parameters to create a password/authkey by using the mac address of the device and adding a few constants. 
+So the password will be unique to the device, but as seen in the webCgiDoWisp function we can view the device info. 
+```bash
+anshul@fedora:~$ curl -i "http://192.168.11.1/action/getDevInfo.cgi"
+HTTP/1.1 200 OK
+Content-type:application/json; charset=utf-8
+Pragma: no-cache
+Cache-Control: no-cache
+
+{"data":{"uptime":53,"version":"<redacted>","devmac":"<redacted>"},"error_code":0}
+```
+So anyone connected to the device can view the macaddress and create the password and start telnet service. 
+
+
+to test this dynamically:
+<img width="2566" height="1018" alt="2026-12-24_22-19" src="https://github.com/user-attachments/assets/fa7b9946-afe8-4e5a-ae2f-0a4582b6c4b2" />
+
+Now the telnet service is open and accessible to anyone on the network connected to the device. 
+
+
