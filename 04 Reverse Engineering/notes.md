@@ -245,7 +245,20 @@ In the above image the function for /action is listed beside it - "webs_wisp_CGI
 <img width="992" height="1025" alt="image" src="https://github.com/user-attachments/assets/5f81b420-5f5a-411b-a79a-9e6d14c54566" />
 A request whose URL path starts with /action/ is routed (by the table registered in FUN_00430738) to webs_wisp_CGI_BIN_Handler. That handler strips off the /action/ prefix and forwards the remaining CGI-name part — along with the request object and query string — to webCgiDoWisp, which matches the name and dispatches to the specific endpoint handler.
 <img width="3840" height="2160" alt="image" src="https://github.com/user-attachments/assets/0baf57db-1bb4-415d-acde-0e9437713c52" />
+
 Here we find the opentelnet handler among many others as getAroundAccessPoint, setAccessPoint, upgrade, reboot, getWiFiCfg, setWiFiCfg, getDevInfo, versionQuery, cloudUpgrade, openTelnet, index.html
+WHat does each handler do:
+- getAroundAccessPoint - Wi-Fi scan. Reads radio (0/1), selects the interface (get_eth_name), calls tpi_do_scan, returns nearby APs as JSON.
+- setAccessPoint - Set uplink (WISP/repeater). Reads apclient,ssid,bssid,channel; stores them via SetValue (wl2g.extra.*). Config write, no direct sink.
+- upgrade - Firmware upload. webCgiGetUploadFile (multipart) → tpi_upfile_handle (libtpi) → flash; returns {"error_code":…}. Signature check (if any) is in libtpi.
+- reboot - Reboot / factory-reset. Reads restoreFlag, replies {"error_code":0}, closes the HTTP listener, then tpi_systool_handle performs the reboot (restoreFlag=1 ⇒ reset).
+- setWifiCfg - Set 2.4 GHz Wi-Fi. Reads ssid_24g,channel_24g,bandwidth_24g,apmode; writes config (wl2g.ssid0.*,wl2g.public.*,dhcps.*) via SetValue.
+- getWifiCfg - Read Wi-Fi config. GetValue on wl2g.ssid0.*/wl2g.public.*, returns current SSID/channel/etc. as JSON.
+- getDevInfo - Device info. Returns uptime, firmware version ("V2.0.0"_"528"), and MAC as JSON. Unauth info disclosure — the MAC leak that feeds the openTelnet chain.
+- versionQuery - Query latest cloud firmware version. Fixed ubus call cloud fw_version_q via popen, parses JSON, returns latestVer. No injection.
+- cloudUpgrade - Query/trigger cloud upgrade. Fixed ubus call cloud fw_upgrade_q via popen, parses ret_code/recved_size. No injection.
+- openTelnet - Enable telnet. Reads passwd, compares to product_auth_code (MAC-derived, from envram); on match runs telnetd &. The critical telnet-enable finding.
+
 Further analyzing the  FUN_00483640, we find that it functions just like the Tendatelnet as observerd above. But now it is actually accessible. 
 In line 13, we need the product_auth_code to start the telnet service. as envram stands for nvram i.e. storage it is dependent on another binary. 
 <img width="2398" height="1350" alt="image" src="https://github.com/user-attachments/assets/e3575952-0062-4fc4-85bd-d1274854e175" />
@@ -271,3 +284,13 @@ to test this dynamically:
 Now the telnet service is open and accessible to anyone on the network connected to the device. 
 
 Remote attack via a LAN client's browser. Although the management interface is not directly reachable from the internet (NAT), the /action and /cgi-bin endpoints accept unauthenticated state-changing GET requests with no anti-CSRF token. A remote attacker can therefore induce a user on the same network — by getting them to load a malicious web page or ad — to have their browser issue requests to the device's LAN IP (e.g. http://192.168.x.x/action/...). The request originates inside the LAN, so NAT does not prevent it. This allows blind-fire config changes, reboot (DoS), and telnet-enable. If the device does not validate the HTTP Host header, a DNS-rebinding attack further lets the attacker's script read responses, enabling the full unauthenticated information-disclosure → telnet-enable → root chain to be driven from the internet via the victim's browser.
+
+
+
+## Analysis of /cgi-bin in HTTP.bin
+<img width="997" height="1025" alt="image" src="https://github.com/user-attachments/assets/2fc74b1d-6072-467d-86e4-e1cd323ff74e" />
+Analyzing each:
+1. upgrade
+
+
+
