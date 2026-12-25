@@ -270,4 +270,4 @@ to test this dynamically:
 
 Now the telnet service is open and accessible to anyone on the network connected to the device. 
 
-
+Remote attack via a LAN client's browser. Although the management interface is not directly reachable from the internet (NAT), the /action and /cgi-bin endpoints accept unauthenticated state-changing GET requests with no anti-CSRF token. A remote attacker can therefore induce a user on the same network — by getting them to load a malicious web page or ad — to have their browser issue requests to the device's LAN IP (e.g. http://192.168.x.x/action/...). The request originates inside the LAN, so NAT does not prevent it. This allows blind-fire config changes, reboot (DoS), and telnet-enable. If the device does not validate the HTTP Host header, a DNS-rebinding attack further lets the attacker's script read responses, enabling the full unauthenticated information-disclosure → telnet-enable → root chain to be driven from the internet via the victim's browser.
